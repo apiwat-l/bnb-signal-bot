@@ -2,12 +2,18 @@ name: BNB Signal Bot
 
 on:
   schedule:
-    - cron: '*/2 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
+
+# ให้มีบอททำงานได้ทีละตัว รอบใหม่จะเข้าคิวรอจนรอบเก่าจบ
+concurrency:
+  group: bnb-signal-bot
+  cancel-in-progress: false
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -24,4 +30,4 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
-        run: python bot.py
+        run: python -u bot.py
