@@ -2,7 +2,7 @@ name: BNB Signal Bot
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/6 * * * *'
   workflow_dispatch:
 
 # ให้มีบอททำงานได้ทีละตัว รอบใหม่จะเข้าคิวรอจนรอบเก่าจบ
