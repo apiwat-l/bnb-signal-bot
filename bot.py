@@ -1,4 +1,5 @@
 import os
+import time
 import requests
 from datetime import datetime, timezone, timedelta
 
@@ -137,30 +138,6 @@ def send_telegram(message):
     res = requests.post(url, json=payload, timeout=10)
     res.raise_for_status()
 
-if __name__ == "__main__":
+def run_once():
     data = analyze_market()
-    th_time = datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M:%S")
-    risk = data["risk"]
-
-    if risk <= 35:
-        risk_label = "🟢 ต่ำ (น่าสนใจ)"
-    elif risk <= 65:
-        risk_label = "🟡 ปานกลาง (รอดูจังหวะ)"
-    else:
-        risk_label = "🔴 สูง (ไม่ควรไล่ราคา)"
-
-    trend_icon = "📈" if data["signal"] == "LONG" else "📉"
-    reason_text = "\n".join([f"• {r}" for r in data["reasons"]])
-
-    msg = (
-        f"<b>🤖 สัญญาณ {SYMBOL} ({th_time} น.)</b>\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"💵 <b>ราคาปัจจุบัน:</b> ${data['price']:,.2f}\n"
-        f"{trend_icon} <b>เทรนด์แนะนำ:</b> <b>{data['signal']}</b>\n"
-        f"⚠️ <b>ความเสี่ยงถ้าเข้าตอนนี้:</b> <b>{risk}%</b> ({risk_label})\n"
-        f"━━━━━━━━━━━━━━━\n"
-        f"📊 1H: {data['trend_1h']} | 15m: {data['trend_15m']} | RSI(15m): {data['rsi']:.1f}\n"
-        f"📝 <b>หมายเหตุ:</b>\n{reason_text}"
-    )
-    send_telegram(msg)
-    print(f"ส่งแจ้งเตือนสำเร็จ ({data['source']}) | {data['signal']} | Risk: {risk}%")
+    th_time = datetime.now(timezone(timedelta(hours=7))).strftime("%H:
