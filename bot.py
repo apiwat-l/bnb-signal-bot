@@ -158,10 +158,16 @@ def run_once():
 
 
 if __name__ == "__main__":
-    for i in range(3):
+    interval = 120              # ส่งทุก 2 นาที
+    duration = 5 * 3600 + 45 * 60  # ทำงานต่อเนื่อง 5 ชม. 45 นาที (ลิมิต GitHub คือ 6 ชม.)
+    start = time.monotonic()
+    next_run = start
+
+    while next_run < start + duration:
+        time.sleep(max(0, next_run - time.monotonic()))
         try:
             run_once()
         except Exception as e:
-            print(f"เกิดข้อผิดพลาดรอบที่ {i + 1}: {e}")
-        if i < 2:
-            time.sleep(120)
+            # ไม่พิมพ์ข้อความ error เต็ม เพราะ URL ของ Telegram มี token อยู่
+            print(f"เกิดข้อผิดพลาด: {type(e).__name__}")
+        next_run += interval
