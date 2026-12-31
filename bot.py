@@ -7,7 +7,6 @@ CHAT_ID = os.environ["CHAT_ID"]
 SYMBOL = "BNBUSDT"
 
 def get_klines(symbol, interval, limit=100):
-    """ดึงแท่งเทียนจาก Binance Futures พร้อมระบบสำรองกรณีเซิร์ฟเวอร์ US โดนบล็อก"""
     endpoints = [
         ("https://fapi.binance.com/fapi/v1/klines", "Futures"),
         ("https://data-api.binance.vision/api/v3/klines", "Spot Mirror"),
@@ -66,42 +65,58 @@ def analyze_market():
     trend_15m = "LONG" if ema7_15m > ema25_15m else "SHORT"
     signal = trend_1h
 
-    risk = 15
     reasons = []
+    base_risk = 10.0
 
+    # 1. ความเสี่ยงจากแรงสวนเทรนด์ 15m vs 1H (0 - 30 คะแนน)
+    ema_gap_pct = abs(ema7_15m - ema25_15m) / price * 100
     if trend_15m != trend_1h:
-        risk += 25
-        reasons.append("กราฟ 15m สวนทางกับเทรนด์ 1H")
-
-    bb_range = max(bb_upper - bb_lower, 1e-9)
-    bb_pos = (price - bb_lower) / bb_range
-
-    if signal == "LONG":
-        if bb_pos > 0.80:
-            risk += 30
-            reasons.append("ราคาชนขอบบน BB (เสี่ยงไล่ราคา)")
-        elif bb_pos > 0.55:
-            risk += 15
-            reasons.append("ราคาอยู่ค่อนไปทางด้านบนของกรอบ")
-        if rsi_15m > 68:
-            risk += 25
-            reasons.append(f"RSI สูง ({rsi_15m:.1f}) เสี่ยงย่อตัว")
-        elif rsi_15m > 58:
-            risk += 10
+        trend_risk = min(30.0, 15.0 + (ema_gap_pct * 20.0))
+        reasons.append(f"กราฟ 15m สวนทาง 1H (EMA ห่าง {ema_gap_pct:.2f}%)")
     else:
-        if bb_pos < 0.20:
-            risk += 30
-            reasons.append("ราคาชนขอบล่าง BB (เสี่ยงโดนดีดกลับ)")
-        elif bb_pos < 0.45:
-            risk += 15
-            reasons.append("ราคาอยู่ค่อนไปทางด้านล่างของกรอบ")
-        if rsi_15m < 32:
-            risk += 25
-            reasons.append(f"RSI ต่ำ ({rsi_15m:.1f}) เสี่ยงเด้งกลับ")
-        elif rsi_15m < 42:
-            risk += 10
+        trend_risk = 0.0
 
-    risk = max(0, min(100, int(risk)))
+    # 2. ความเสี่ยงจากตำแหน่งราคาในกรอบ BB แบบต่อเนื่อง (0 - 30 คะแนน)
+    bb_range = max(bb_upper - bb_lower, 1e-9)
+    bb_pos = max(0.0, min(1.0, (price - bb_lower) / bb_range))
+    if signal == "LONG":
+        bb_risk = bb_pos * 30.0
+        if bb_pos > 0.75:
+            reasons.append("ราคาใกล้ขอบบน BB (เสี่ยงไล่ราคา)")
+    else:
+        bb_risk = (1.0 - bb_pos) * 30.0
+        if bb_pos < 0.25:
+            reasons.append("ราคาใกล้ขอบล่าง BB (เสี่ยงโดนดีดกลับ)")
+
+    # 3. ความเสี่ยงจาก RSI แบบต่อเนื่อง (0 - 25 คะแนน)
+    if signal == "LONG":
+        if rsi_15m >= 50:
+            rsi_risk = ((rsi_15m - 50.0) / 50.0) * 25.0
+            if rsi_15m > 68:
+                reasons.append(f"RSI สูง ({rsi_15m:.1f}) เสี่ยงย่อตัว")
+        elif rsi_15m < 25:
+            rsi_risk = ((25.0 - rsi_15m) / 25.0) * 15.0
+            reasons.append(f"RSI ต่ำมาก ({rsi_15m:.1f}) ระวังรับมีด รอแท่งกลับตัว")
+        else:
+            rsi_risk = 0.0
+    else:
+        if rsi_15m <= 50:
+            rsi_risk = ((50.0 - rsi_15m) / 50.0) * 25.0
+            if rsi_15m < 32:
+                reasons.append(f"RSI ต่ำ ({rsi_15m:.1f}) เสี่ยงเด้งกลับ")
+        elif rsi_15m > 75:
+            rsi_risk = ((rsi_15m - 75.0) / 25.0) * 15.0
+            reasons.append(f"RSI สูงมาก ({rsi_15m:.1f}) แรงซื้อแรง ระวังโดนลาก")
+        else:
+            rsi_risk = 0.0
+
+    # 4. ความเสี่ยงจากความผันผวน/ความกว้างกรอบ BB (0 - 15 คะแนน)
+    bb_width_pct = (bb_upper - bb_lower) / max(bb_mid, 1e-9) * 100
+    vol_risk = min(15.0, bb_width_pct * 3.0)
+    if bb_width_pct > 3.0:
+        reasons.append(f"ตลาดผันผวนสูง (กรอบ BB กว้าง {bb_width_pct:.1f}%)")
+
+    total_risk = int(round(max(0.0, min(100.0, base_risk + trend_risk + bb_risk + rsi_risk + vol_risk))))
     if not reasons:
         reasons.append("จังหวะและเทรนด์สอดคล้องกันดี")
 
@@ -111,7 +126,7 @@ def analyze_market():
         "trend_1h": trend_1h,
         "trend_15m": trend_15m,
         "rsi": rsi_15m,
-        "risk": risk,
+        "risk": total_risk,
         "reasons": reasons,
         "source": source,
     }
