@@ -18,8 +18,7 @@ def get_klines(symbol, interval, limit=100):
         try:
             res = requests.get(url, params=params, timeout=10)
             if res.status_code == 200:
-                closes = [float(k[4]) for k in res.json()]
-                return closes, source
+                return [float(k[4]) for k in res.json()], source
         except Exception:
             continue
     raise RuntimeError("ไม่สามารถดึงข้อมูลราคาจาก Binance ได้")
@@ -39,10 +38,8 @@ def calc_rsi(values, period=14):
     avg_loss = max(-deltas[0], 0.0)
     alpha = 1.0 / period
     for d in deltas[1:]:
-        gain = max(d, 0.0)
-        loss = max(-d, 0.0)
-        avg_gain = alpha * gain + (1 - alpha) * avg_gain
-        avg_loss = alpha * loss + (1 - alpha) * avg_loss
+        avg_gain = alpha * max(d, 0.0) + (1 - alpha) * avg_gain
+        avg_loss = alpha * max(-d, 0.0) + (1 - alpha) * avg_loss
     rs = avg_gain / max(avg_loss, 1e-9)
     return 100.0 - (100.0 / (1.0 + rs))
 
@@ -50,8 +47,7 @@ def calc_rsi(values, period=14):
 def calc_bb(values, period=20, num_std=2):
     window = values[-period:]
     mid = sum(window) / period
-    variance = sum((x - mid) ** 2 for x in window) / period
-    std = variance ** 0.5
+    std = (sum((x - mid) ** 2 for x in window) / period) ** 0.5
     return mid + num_std * std, mid, mid - num_std * std
 
 
@@ -70,11 +66,9 @@ def analyze_market():
     trend_1h = "LONG" if ema20_1h > ema50_1h else "SHORT"
     trend_15m = "LONG" if ema7_15m > ema25_15m else "SHORT"
     signal = trend_1h
-
     reasons = []
     base_risk = 10.0
 
-    # 1. ความเสี่ยงจากแรงสวนเทรนด์ 15m vs 1H (0 - 30)
     ema_gap_pct = abs(ema7_15m - ema25_15m) / price * 100
     if trend_15m != trend_1h:
         trend_risk = min(30.0, 15.0 + (ema_gap_pct * 20.0))
@@ -82,9 +76,7 @@ def analyze_market():
     else:
         trend_risk = 0.0
 
-    # 2. ความเสี่ยงจากตำแหน่งราคาในกรอบ BB (0 - 30)
-    bb_range = max(bb_upper - bb_lower, 1e-9)
-    bb_pos = max(0.0, min(1.0, (price - bb_lower) / bb_range))
+    bb_pos = max(0.0, min(1.0, (price - bb_lower) / max(bb_upper - bb_lower, 1e-9)))
     if signal == "LONG":
         bb_risk = bb_pos * 30.0
         if bb_pos > 0.75:
@@ -94,7 +86,6 @@ def analyze_market():
         if bb_pos < 0.25:
             reasons.append("ราคาใกล้ขอบล่าง BB (เสี่ยงโดนดีดกลับ)")
 
-    # 3. ความเสี่ยงจาก RSI (0 - 25)
     if signal == "LONG":
         if rsi_15m >= 50:
             rsi_risk = ((rsi_15m - 50.0) / 50.0) * 25.0
@@ -116,7 +107,6 @@ def analyze_market():
         else:
             rsi_risk = 0.0
 
-    # 4. ความเสี่ยงจากความผันผวน (0 - 15)
     bb_width_pct = (bb_upper - bb_lower) / max(bb_mid, 1e-9) * 100
     vol_risk = min(15.0, bb_width_pct * 3.0)
     if bb_width_pct > 3.0:
@@ -145,4 +135,33 @@ def send_telegram(message):
     res.raise_for_status()
 
 
-def ru
+def run_once():
+    data = analyze_market()
+    th_time = datetime.now(timezone(timedelta(hours=7))).strftime("%H:%M:%S")
+    risk = data["risk"]
+    risk_label = "🟢 ต่ำ (น่าสนใจ)" if risk <= 35 else ("🟡 ปานกลาง (รอดูจังหวะ)" if risk <= 65 else "🔴 สูง (ไม่ควรไล่ราคา)")
+    trend_icon = "📈" if data["signal"] == "LONG" else "📉"
+    reason_text = "\n".join([f"• {r}" for r in data["reasons"]])
+
+    msg = (
+        f"<b>🤖 สัญญาณ {SYMBOL} ({th_time} น.)</b>\n"
+        f"━━━━━━━━━━━━━━━\n"
+        f"💵 <b>ราคาปัจจุบัน:</b> ${data['price']:,.2f}\n"
+        f"{trend_icon} <b>เทรนด์แนะนำ:</b> <b>{data['signal']}</b>\n"
+        f"⚠️ <b>ความเสี่ยงถ้าเข้าตอนนี้:</b> <b>{risk}%</b> ({risk_label})\n"
+        f"━━━━━━━━━━━━━━━\n"
+        f"📊 1H: {data['trend_1h']} | 15m: {data['trend_15m']} | RSI(15m): {data['rsi']:.1f}\n"
+        f"📝 <b>หมายเหตุ:</b>\n{reason_text}"
+    )
+    send_telegram(msg)
+    print(f"[{th_time}] ส่งสำเร็จ ({data['source']}) | {data['signal']} | Risk: {risk}%")
+
+
+if __name__ == "__main__":
+    for i in range(3):
+        try:
+            run_once()
+        except Exception as e:
+            print(f"เกิดข้อผิดพลาดรอบที่ {i + 1}: {e}")
+        if i < 2:
+            time.sleep(120)
