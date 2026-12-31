@@ -3,9 +3,10 @@ import time
 import requests
 from datetime import datetime, timezone, timedelta
 
-TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
-CHAT_ID = os.environ["CHAT_ID"]
+TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"].strip()
+CHAT_ID = os.environ["CHAT_ID"].strip()
 SYMBOL = "BNBUSDT"
+
 
 def get_klines(symbol, interval, limit=100):
     endpoints = [
@@ -23,12 +24,14 @@ def get_klines(symbol, interval, limit=100):
             continue
     raise RuntimeError("ไม่สามารถดึงข้อมูลราคาจาก Binance ได้")
 
+
 def calc_ema(values, span):
     k = 2 / (span + 1)
     ema = values[0]
     for v in values[1:]:
         ema = v * k + ema * (1 - k)
     return ema
+
 
 def calc_rsi(values, period=14):
     deltas = [values[i] - values[i - 1] for i in range(1, len(values))]
@@ -43,12 +46,14 @@ def calc_rsi(values, period=14):
     rs = avg_gain / max(avg_loss, 1e-9)
     return 100.0 - (100.0 / (1.0 + rs))
 
+
 def calc_bb(values, period=20, num_std=2):
     window = values[-period:]
     mid = sum(window) / period
     variance = sum((x - mid) ** 2 for x in window) / period
     std = variance ** 0.5
     return mid + num_std * std, mid, mid - num_std * std
+
 
 def analyze_market():
     closes_1h, source = get_klines(SYMBOL, "1h", limit=100)
@@ -69,7 +74,7 @@ def analyze_market():
     reasons = []
     base_risk = 10.0
 
-    # 1. ความเสี่ยงจากแรงสวนเทรนด์ 15m vs 1H (0 - 30 คะแนน)
+    # 1. ความเสี่ยงจากแรงสวนเทรนด์ 15m vs 1H (0 - 30)
     ema_gap_pct = abs(ema7_15m - ema25_15m) / price * 100
     if trend_15m != trend_1h:
         trend_risk = min(30.0, 15.0 + (ema_gap_pct * 20.0))
@@ -77,7 +82,7 @@ def analyze_market():
     else:
         trend_risk = 0.0
 
-    # 2. ความเสี่ยงจากตำแหน่งราคาในกรอบ BB แบบต่อเนื่อง (0 - 30 คะแนน)
+    # 2. ความเสี่ยงจากตำแหน่งราคาในกรอบ BB (0 - 30)
     bb_range = max(bb_upper - bb_lower, 1e-9)
     bb_pos = max(0.0, min(1.0, (price - bb_lower) / bb_range))
     if signal == "LONG":
@@ -89,7 +94,7 @@ def analyze_market():
         if bb_pos < 0.25:
             reasons.append("ราคาใกล้ขอบล่าง BB (เสี่ยงโดนดีดกลับ)")
 
-    # 3. ความเสี่ยงจาก RSI แบบต่อเนื่อง (0 - 25 คะแนน)
+    # 3. ความเสี่ยงจาก RSI (0 - 25)
     if signal == "LONG":
         if rsi_15m >= 50:
             rsi_risk = ((rsi_15m - 50.0) / 50.0) * 25.0
@@ -111,7 +116,7 @@ def analyze_market():
         else:
             rsi_risk = 0.0
 
-    # 4. ความเสี่ยงจากความผันผวน/ความกว้างกรอบ BB (0 - 15 คะแนน)
+    # 4. ความเสี่ยงจากความผันผวน (0 - 15)
     bb_width_pct = (bb_upper - bb_lower) / max(bb_mid, 1e-9) * 100
     vol_risk = min(15.0, bb_width_pct * 3.0)
     if bb_width_pct > 3.0:
@@ -132,12 +137,12 @@ def analyze_market():
         "source": source,
     }
 
+
 def send_telegram(message):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"}
     res = requests.post(url, json=payload, timeout=10)
     res.raise_for_status()
 
-def run_once():
-    data = analyze_market()
-    th_time = datetime.now(timezone(timedelta(hours=7))).strftime("%H:
+
+def ru
